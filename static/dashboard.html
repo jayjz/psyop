@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RomanCircusPsyop // Threat Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' }</script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-gray-950 text-gray-100 font-mono min-h-screen p-6">
+
+  <!-- Header -->
+  <header class="mb-6 border-b border-gray-800 pb-4">
+    <h1 class="text-2xl font-bold text-red-400 tracking-widest uppercase">
+      &#x26A0; RomanCircusPsyop // Enterprise Threat Dashboard
+    </h1>
+    <p id="status" class="text-xs text-gray-500 mt-1">Connecting to fusion server...</p>
+  </header>
+
+  <!-- KPI Cards -->
+  <div class="grid grid-cols-3 gap-4 mb-6">
+    <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+      <div class="text-xs text-gray-500 uppercase tracking-widest mb-1">Active Swarm Clusters</div>
+      <div id="kpi-clusters" class="text-4xl font-bold text-red-400">—</div>
+    </div>
+    <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+      <div class="text-xs text-gray-500 uppercase tracking-widest mb-1">Window Size (90s)</div>
+      <div id="kpi-window" class="text-4xl font-bold text-yellow-400">—</div>
+    </div>
+    <div class="bg-gray-900 border border-gray-800 rounded-lg p-4">
+      <div class="text-xs text-gray-500 uppercase tracking-widest mb-1">Largest Cluster</div>
+      <div id="kpi-max" class="text-4xl font-bold text-orange-400">—</div>
+    </div>
+  </div>
+
+  <!-- Chart -->
+  <div class="bg-gray-900 border border-gray-800 rounded-lg p-4 mb-6">
+    <div class="text-xs text-gray-500 uppercase tracking-widest mb-3">Cluster Size Distribution</div>
+    <canvas id="chart" height="70"></canvas>
+  </div>
+
+  <!-- Cluster Cards -->
+  <div class="text-xs text-gray-500 uppercase tracking-widest mb-3">Active Swarm Clusters</div>
+  <div id="cluster-list" class="space-y-3"></div>
+
+  <script>
+    // ── XSS-safe HTML escape ───────────────────────────────────────────────────
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ── Chart.js bar chart (dark theme) ───────────────────────────────────────
+    const ctx = document.getElementById('chart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Posts in Cluster',
+          data: [],
+          backgroundColor: 'rgba(239,68,68,0.7)',
+          borderColor:     'rgba(239,68,68,1)',
+          borderWidth: 1,
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: {
+          legend: { labels: { color: '#9ca3af', font: { family: 'monospace' } } }
+        },
+        scales: {
+          x: {
+            ticks: { color: '#6b7280', font: { family: 'monospace' } },
+            grid:  { color: '#1f2937' },
+          },
+          y: {
+            beginAtZero: true,
+            ticks: { color: '#6b7280', font: { family: 'monospace' }, stepSize: 1 },
+            grid:  { color: '#1f2937' },
+          }
+        }
+      }
+    });
+
+    // ── Polling loop ───────────────────────────────────────────────────────────
+    async function fetchClusters() {
+      try {
+        const res = await fetch('/api/clusters');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        render(data);
+        document.getElementById('status').textContent =
+          `Last updated: ${new Date().toLocaleTimeString()} \u2014 window=${data.window_size} posts \u2014 Server OK`;
+        document.getElementById('status').className = 'text-xs text-green-600 mt-1';
+      } catch (err) {
+        document.getElementById('status').textContent = `ERROR: ${err.message}`;
+        document.getElementById('status').className = 'text-xs text-red-500 mt-1';
+      }
+    }
+
+    function render(data) {
+      const clusters = data.clusters;
+
+      // KPI counters
+      document.getElementById('kpi-clusters').textContent = clusters.length;
+      document.getElementById('kpi-window').textContent   = data.window_size;
+      document.getElementById('kpi-max').textContent      = clusters[0]?.size ?? 0;
+
+      // Chart update
+      chart.data.labels                  = clusters.map((_, i) => `C${i + 1}`);
+      chart.data.datasets[0].data        = clusters.map(c => c.size);
+      chart.update('none');              // 'none' skips animation on live updates
+
+      // Cluster cards
+      const list = document.getElementById('cluster-list');
+      if (!clusters.length) {
+        list.innerHTML = '<div class="text-gray-600 text-sm">No active swarm clusters in the current 90s window.</div>';
+        return;
+      }
+      list.innerHTML = clusters.map((c, i) => {
+        const art   = c.artificiality || {};
+        const score = art.score ?? null;
+        let badgeHtml = '';
+        if (score !== null) {
+          let badgeClass, badgeLabel;
+          if (score >= 85) {
+            badgeClass = 'bg-red-700 text-red-100';
+            badgeLabel = `&#x1F916; BOTNET SWARM [${score}]`;
+          } else if (score <= 50) {
+            badgeClass = 'bg-green-800 text-green-200';
+            badgeLabel = `&#x1F331; ORGANIC [${score}]`;
+          } else {
+            badgeClass = 'bg-yellow-700 text-yellow-100';
+            badgeLabel = `&#x26A0; SUSPICIOUS [${score}]`;
+          }
+          badgeHtml = `<span class="${badgeClass} text-xs px-2 py-1 rounded font-bold ml-2">${badgeLabel}</span>`;
+        }
+        return `
+        <div class="bg-gray-900 border border-red-900 rounded-lg p-4">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center">
+              <span class="text-red-400 font-bold tracking-widest text-sm">&#x26A8; CLUSTER ${i + 1}</span>
+              ${badgeHtml}
+            </div>
+            <span class="bg-red-900 text-red-200 text-xs px-2 py-1 rounded font-bold">${c.size} POSTS</span>
+          </div>
+          <div class="space-y-1">
+            ${c.posts.slice(0, 3).map(p => `
+              <div class="text-xs text-gray-400 truncate">
+                <span class="text-gray-600 mr-1">[${esc(p.postId)}]</span>${esc(p.text)}
+              </div>
+            `).join('')}
+            ${c.posts.length > 3
+              ? `<div class="text-xs text-gray-600 mt-1">&#x22EF; ${c.posts.length - 3} more posts in cluster</div>`
+              : ''}
+          </div>
+        </div>
+      `;}).join('');
+    }
+
+    // ── Boot ──────────────────────────────────────────────────────────────────
+    fetchClusters();
+    setInterval(fetchClusters, 2000);
+  </script>
+
+</body>
+</html>

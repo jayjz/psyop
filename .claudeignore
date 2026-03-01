@@ -1,0 +1,32 @@
+# Python environments
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Node/Frontend
+node_modules/
+dist/
+build/
+.npm/
+
+# Git
+.git/
+.gitignore
+
+# Large Model Files & Data
+*.onnx
+*.bin
+*.pt
+*.safetensors
+*.h5
+data/
+*.csv
+*.jsonl
+
+# OS generated files
+.DS_Store
+Thumbs.db
